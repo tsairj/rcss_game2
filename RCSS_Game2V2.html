@@ -1,0 +1,1472 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8">
+    <title>RCSS 松山機場 R10 塔台視角 3D 視訊攝影模擬</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+    <style>
+        :root { color-scheme: dark; }
+        body {
+            margin: 0;
+            background: #0e1412;
+            color: #edf2ee;
+            font-family: "B612", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+            overflow: hidden;
+        }
+        button[aria-pressed="true"] {
+            background-color: #edf2ee !important;
+            color: #0e1412 !important;
+            border-color: #edf2ee !important;
+        }
+        #btnPTT[aria-pressed="true"] {
+            background-color: #d9291c !important;
+            color: #ffffff !important;
+            border-color: #ff5b4d !important;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col bg-[#0e1412] select-none">
+
+    <!-- Top Banner: Title & Live UTC Clock -->
+    <header class="bg-black text-white px-5 py-3 flex items-center justify-between border-b border-[#2a3330] z-30 shrink-0">
+        <div class="text-base sm:text-xl font-bold tracking-wider">RCSS 松山機場塔臺管制場景模擬</div>
+        <div id="utcClock" class="text-base sm:text-xl font-mono font-bold text-[#7ddcf2] tabular-nums">--:--:-- UTC</div>
+    </header>
+
+    <!-- Main 3D Tower Camera Viewport -->
+    <main class="relative flex-1 w-full overflow-hidden bg-[#1b242a]">
+        <canvas id="view" class="w-full h-full block"></canvas>
+
+        <!-- Top-Left: Viewpoint Switcher Button -->
+        <button id="btnZone"
+            class="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-lg bg-[#0e1412]/80 hover:bg-[#1d2724] border border-[#36443f] text-xs sm:text-sm font-bold tracking-wide text-[#edf2ee] backdrop-blur-sm transition flex items-center gap-2 shadow-lg">
+            <span id="camLabel">R10 跑道頭攝影機</span>
+            <span class="text-[#7ddcf2]">⇄</span>
+        </button>
+
+        <!-- Top-Right: Camera Mode & Flight HUD -->
+        <div class="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
+            <div class="flex rounded-lg overflow-hidden border border-[#36443f] shadow-lg">
+                <button data-c="wide" aria-pressed="true" class="px-3 py-1 text-xs font-bold bg-[#0e1412]/80 hover:bg-[#2a3733] transition">廣角</button>
+                <button data-c="tele" aria-pressed="false" class="px-3 py-1 text-xs font-bold bg-[#0e1412]/80 hover:bg-[#2a3733] border-l border-[#36443f] transition">追蹤</button>
+            </div>
+            <div class="px-3 py-2 rounded-lg bg-[#0e1412]/80 border border-[#36443f] backdrop-blur-sm text-xs space-y-1 shadow-lg min-w-[170px]">
+                <div class="flex justify-between gap-4">
+                    <span class="text-[#a9b8b1]">階段</span>
+                    <span id="hudPhase" class="font-bold text-[#ffd76a]">EVA162 待命對正</span>
+                </div>
+                <div class="flex justify-between gap-4 tabular-nums">
+                    <span class="text-[#a9b8b1]">呼號 / 機型</span>
+                    <span id="hudCall" class="font-bold">EVA162 · A21N</span>
+                </div>
+                <div class="flex justify-between gap-4 tabular-nums">
+                    <span class="text-[#a9b8b1]">空速</span>
+                    <span id="hudSpd" class="font-bold text-[#7ddcf2]">0 kt</span>
+                </div>
+                <div class="flex justify-between gap-4 tabular-nums">
+                    <span class="text-[#a9b8b1]">高度</span>
+                    <span id="hudAlt" class="font-bold text-[#6fd58a]">0 ft</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Countdown Banner -->
+        <div id="countdownBox" class="hidden absolute inset-0 z-10 pointer-events-none flex items-center justify-center">
+            <div id="countdownText" class="text-6xl sm:text-8xl font-bold text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]">3</div>
+        </div>
+
+        <!-- Top-Center: Live Voice Subtitle & Clearance Confirmation Banner -->
+        <div class="absolute top-14 left-1/2 -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-2 w-[90%] max-w-xl">
+            <div id="pttSubtitleBox" class="hidden px-4 py-1.5 rounded-full bg-[#0e1412]/85 border border-[#7ddcf2]/60 backdrop-blur-md text-sm sm:text-base font-bold text-[#edf2ee] shadow-xl text-center">
+                <span class="text-[#7ddcf2] mr-1.5">🎙</span><span id="pttSubtitleText"></span>
+            </div>
+            <div id="clearanceBanner" class="hidden px-5 py-2.5 rounded-xl bg-[#0e3820]/90 border-2 border-[#6fd58a] backdrop-blur-md text-sm sm:text-base font-bold text-[#d8ffe2] shadow-[0_0_24px_rgba(111,213,138,0.45)] text-center tracking-wide">
+                ✓ 已收到放行指令：CLEARED FOR TAKE OFF — <span id="clearanceCall">EVA162</span> 開始起飛！
+            </div>
+        </div>
+
+        <!-- Bottom-Left: Voice Clearance Status -->
+        <div class="absolute bottom-3 left-3 z-20 px-3 py-2 rounded-lg bg-[#0e1412]/80 border border-[#36443f] backdrop-blur-sm text-xs max-w-[320px] shadow-lg">
+            <div class="flex items-center gap-2 mb-0.5">
+                <span id="pttDot" class="w-2 h-2 rounded-full bg-[#a9b8b1]"></span>
+                <span id="pttStatus" class="font-bold text-[#a9b8b1]">PTT 待命（按住按鈕或 V 鍵）</span>
+            </div>
+            <div id="pttText" class="text-[#edf2ee]/90 truncate">說出 "Line up and wait" 或 "Cleared for take off"</div>
+        </div>
+    </main>
+
+    <!-- Bottom Control Bar -->
+    <footer class="bg-[#18211e] border-t border-[#36443f] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+            <button id="btnStart" class="px-4 py-2 rounded-lg bg-[#6fd58a] hover:bg-[#5ec479] text-[#062211] font-bold text-sm transition shadow">
+                許可起飛
+            </button>
+            <button id="btnLineup" class="px-3.5 py-2 rounded-lg bg-[#ffd76a] hover:bg-[#f0c54d] text-[#2a1f04] font-bold text-sm transition shadow">
+                進跑道等待
+            </button>
+            <button id="btnPause" disabled class="px-3 py-2 rounded-lg bg-[#1d2724] hover:bg-[#2a3733] border border-[#36443f] text-sm font-bold disabled:opacity-40 transition">
+                暫停
+            </button>
+            <button id="btnReset" class="px-3 py-2 rounded-lg bg-[#1d2724] hover:bg-[#2a3733] border border-[#36443f] text-sm font-bold transition">
+                重置
+            </button>
+            <button id="btnPTT" aria-pressed="false" class="px-3 py-2 rounded-lg bg-[#7ddcf2] hover:bg-[#64cde6] text-[#06222a] border border-[#7ddcf2] text-sm font-bold transition shadow">
+                按住 PTT 喊話 (V)
+            </button>
+            <button id="btnMute" class="px-3 py-2 rounded-lg bg-[#1d2724] hover:bg-[#2a3733] border border-[#36443f] text-sm transition">
+                🔊 音效開
+            </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <!-- Speed Switcher -->
+            <div class="flex rounded-lg overflow-hidden border border-[#36443f]">
+                <button data-s="1" aria-pressed="true" class="px-2.5 py-1.5 text-xs font-bold bg-[#1d2724] hover:bg-[#2a3733] transition">1X</button>
+                <button data-s="2" aria-pressed="false" class="px-2.5 py-1.5 text-xs font-bold bg-[#1d2724] hover:bg-[#2a3733] border-l border-[#36443f] transition">2X</button>
+                <button data-s="4" aria-pressed="false" class="px-2.5 py-1.5 text-xs font-bold bg-[#1d2724] hover:bg-[#2a3733] border-l border-[#36443f] transition">4X</button>
+            </div>
+            <!-- Time of Day Switcher -->
+            <div class="flex rounded-lg overflow-hidden border border-[#36443f]">
+                <button data-t="day" aria-pressed="true" class="px-2.5 py-1.5 text-xs font-bold bg-[#1d2724] hover:bg-[#2a3733] transition">白天</button>
+                <button data-t="dusk" aria-pressed="false" class="px-2.5 py-1.5 text-xs font-bold bg-[#1d2724] hover:bg-[#2a3733] border-l border-[#36443f] transition">黃昏</button>
+                <button data-t="night" aria-pressed="false" class="px-2.5 py-1.5 text-xs font-bold bg-[#1d2724] hover:bg-[#2a3733] border-l border-[#36443f] transition">夜晚</button>
+            </div>
+        </div>
+    </footer>
+
+<script>
+(() => {
+    const $ = id => document.getElementById(id);
+    const MPX = 2605 / 1503, KT = 0.5144, THR = 94, END = 1597, RY = 93, RAD = Math.PI / 180;
+    const CX = (THR + END) / 2, CY = RY - 100 / MPX, EYE = [CX * MPX, CY * MPX, 70];
+
+    /* ---------- Time of Day Palettes ---------- */
+    const TIME_PRESETS = {
+        day: {
+            skyTop: '#3e78b2', skyMid: '#8cb8de', skyBot: '#d9ebf7',
+            hillTop: '#5e7d6c', hillBot: '#88a391',
+            grassTop: '#7A9677', grassMid: '#7A9677', grassBot: '#658062',
+            haze: [217, 235, 247], cityLit: false, sun: [-0.55, 0.35, 0.76], ambient: 0.58
+        },
+        dusk: {
+            skyTop: '#5d7f9c', skyMid: '#b9b7ae', skyBot: '#f0c49a',
+            hillTop: '#a3969a', hillBot: '#d2b09a',
+            grassTop: '#808868', grassMid: '#5f6d52', grassBot: '#46573f',
+            haze: [222, 184, 150], cityLit: true, sun: [-0.62, 0.25, 0.74], ambient: 0.50
+        },
+        night: {
+            skyTop: '#0b1220', skyMid: '#182438', skyBot: '#293244',
+            hillTop: '#161c26', hillBot: '#232b38',
+            grassTop: '#1c261c', grassMid: '#182218', grassBot: '#121a12',
+            haze: [30, 38, 52], cityLit: true, sun: [-0.4, 0.3, 0.85], ambient: 0.28
+        }
+    };
+    let timeMode = 'day';
+
+    /* ---------- Camera Presets (FOV +30%: 34° -> 44.2°) ---------- */
+    const WIDE_HEAD  = { y: Math.PI - 18 * RAD, p: -3.2 * RAD, f: 44.2 * RAD }; // Turned right 10° (from -28° to -18°)
+    const WIDE_ROLL  = { y: 12 * RAD,           p: -3.0 * RAD, f: 44.2 * RAD };
+    const WIDE_APRON = { y: 90 * RAD,           p: -5.5 * RAD, f: 100.0 * RAD }; // Facing south toward APRON 1, FOV 100°
+    let mode = 'wide';     // 'wide' (locked) | 'tele' (follow active aircraft)
+    let camZone = 'head';  // 'head' | 'roll' | 'apron'
+    let cam = { ...WIDE_HEAD };
+    let B, VWd = 0, VH = 0, camT = 0;
+
+    /* ---------- Aerodrome Geometry (from RCSS Aerodrome Chart) ---------- */
+    const MAIN = [[1343,205],[1298,218],[1209,246.5],[1159,260],[1122,272],[1099,279],[1032,300],[1000,310],[960,322],[920,332],[840,337],[784,342],[620,353.6],[568,356],[548,350],[500,322],[472,306],[440,280],[412,262],[372,240],[276,187],[238,165],[208,155],[172,150],[128,150],[110,140],[105,124],[106,108],[116,97],[148,93]];
+    const EH   = [[868,93],[920,93],[960,97],[1000,108],[1040,124],[1076,144]];
+    const E1   = [[1124,93],[1174,95],[1214,101],[1259,111],[1303,131],[1348,153.5],[1363,169],[1367,182],[1361,195],[1343,205]];
+    const EHS  = [[1100,164],[1116,188],[1126,212],[1132,230],[1136,249],[1134,261],[1122,272]];
+    const EHN  = [[1098,160],[1100,176],[1094,190],[1080,198],[1032,198],[828,198]];
+    const TWY  = [
+        MAIN, [...EH, ...EHS], [EH[5], ...EHN], E1,
+        [[1116,188],[1124,204],[1110,199],[1080,198]],
+        [[1132,224],[1140,250],[1159,260]],
+        [[805,93],[805,180],[806,200],[809,228],[816,280],[822,316],[812,334],[790,342]],
+        [[822,316],[830,332],[850,336.5]],
+        [[828,198],[812,190],[805,172]],
+        [[620,95],[556,112],[484,148],[460,168],[444,196],[438,232],[438,256],[444,280],[460,298],[480,310]],
+        [[372,240],[400,244],[425,240],[438,224]],
+        [[809,228],[772,230],[660,238],[575,243],[562,253],[560,270],[562,318],[558,338],[540,346]],
+        [[1343,205],[1428,182],[1477,167],[1517,155],[1567,154.5],[1584,144.5],[1588,125],[1584,102],[1572,94],[1542,93]],
+        [[1348,153.5],[1385,170],[1405,188],[1410,212]],
+        [[1298,218],[1296,240]], [[1136,249],[1146,284]], [[1099,279],[1086,300]]
+    ];
+    const APR = [
+        [[565,362],[655,357],[840,344],[925,339],[1030,307],[1062,297],[1078,330],[1016,390],[968,405],[968,424],[690,437],[655,386],[570,378]],
+        [[566,197],[797,185],[802,240],[810,336],[572,350]],
+        [[826,190],[1085,190],[1122,222],[1112,264],[1030,292],[925,326],[838,331],[822,280]],
+        [[1140,280],[1400,206],[1412,235],[1540,254],[1536,300],[1350,328],[1145,384],[1066,398],[1048,325]],
+        [[1116,158],[1194,149],[1195,160],[1290,148],[1345,168],[1350,196],[1290,212],[1160,250],[1143,228]],
+        [[448,228],[540,218],[546,332],[500,314],[448,288]],
+        // Apron-colored infill between Taxiway W, WH, and the runway
+        [[116,97],[148,93],[620,95],[556,112],[484,148],[460,168],[444,196],[438,232],[425,240],[400,244],[372,240],[276,187],[238,165],[208,155],[172,150],[128,150],[110,140],[105,124],[106,108]]
+    ];
+    const BLD = [
+        [[756,432],[956,420],[956,437],[950,437],[950,500],[756,500]],
+        [[685,440],[710,433],[755,431],[755,500],[685,500]],
+        [[1234,353],[1318,330],[1327,362],[1242,387]],
+        [[1167,376],[1231,357],[1234,378],[1174,397]],
+        [[1125,391],[1156,383],[1163,414],[1132,422]],
+        [[1352,334],[1383,326],[1386,340],[1356,348]],
+        [[1437,319],[1457,312],[1461,329],[1441,335]],
+        [[1470,305],[1507,296],[1517,332],[1481,343]],
+        [[1506,237],[1515,232],[1548,284],[1540,290]],
+        [[1557,239],[1566,240],[1554,276],[1548,273]],
+        [[1016,402],[1038,396],[1056,462],[1036,469]],
+        [[1053,410],[1082,402],[1089,424],[1059,434]],
+        [[1060,438],[1086,431],[1091,452],[1066,460]],
+        [[1114,418],[1126,414],[1136,440],[1120,444]],
+        [[634,387],[669,385],[669,406],[634,407]],
+        [[624,412],[656,411],[657,440],[624,442]],
+        [[516,367],[544,382],[540,387],[514,373]]
+    ];
+
+    class Path {
+        constructor(p, n = 2) {
+            while (n--) {
+                const q = [p[0]];
+                for (let i = 0; i < p.length - 1; i++) {
+                    const [a, b] = [p[i], p[i + 1]];
+                    q.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+                }
+                q.push(p[p.length - 1]);
+                p = q;
+            }
+            this.p = p;
+            this.c = [0];
+            for (let i = 1; i < p.length; i++) {
+                this.c.push(this.c[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]) * MPX);
+            }
+            this.len = this.c[p.length - 1];
+        }
+        at(s) {
+            s = Math.max(0, Math.min(this.len, s));
+            let l = 0, h = this.c.length - 1;
+            while (h - l > 1) { const m = (l + h) >> 1; this.c[m] <= s ? (l = m) : (h = m); }
+            const a = this.p[l], b = this.p[h], t = (s - this.c[l]) / ((this.c[h] - this.c[l]) || 1);
+            return { x: (a[0] + (b[0] - a[0]) * t) * MPX, y: (a[1] + (b[1] - a[1]) * t) * MPX, h: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+        }
+    }
+
+    const M = (p, z = 0) => [p[0] * MPX, p[1] * MPX, z];
+    const quad = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(p => M(p));
+
+    const TWY_STRIPS = [];
+    const TWY_CENTERLINES = [];
+    const TWY_EDGE_LIGHTS = [];
+    for (const raw of TWY) {
+        const q = new Path(raw, 2).p;
+        const left = [], right = [], center = [];
+        for (let i = 0; i < q.length; i++) {
+            const a = q[i], b = q[Math.min(i + 1, q.length - 1)], e = q[Math.max(i - 1, 0)];
+            const h = Math.atan2(b[1] - e[1], b[0] - e[0]);
+            const nx = -Math.sin(h) * 8, ny = Math.cos(h) * 8;
+            left.push(M([a[0] + nx, a[1] + ny], 0.05));
+            right.unshift(M([a[0] - nx, a[1] - ny], 0.05));
+            center.push(M(a, 0.12));
+            if (i % 3 === 0) {
+                const lx = -Math.sin(h) * 8.6, ly = Math.cos(h) * 8.6;
+                const pL = [a[0] + lx, a[1] + ly], pR = [a[0] - lx, a[1] - ly];
+                const onRwy = p => p[0] >= THR - 2 && p[0] <= END + 2 && p[1] >= 73 && p[1] <= 114;
+                if (!onRwy(pL)) TWY_EDGE_LIGHTS.push(M(pL, 0.45));
+                if (!onRwy(pR)) TWY_EDGE_LIGHTS.push(M(pR, 0.45));
+            }
+        }
+        TWY_STRIPS.push([...left, ...right]);
+        TWY_CENTERLINES.push(center);
+    }
+
+    /* ---------- Runway 10/28 & EMAS Markings ---------- */
+    const MARK = [];
+    for (let x = 170; x < 1540; x += 26) MARK.push(quad(x, 92.4, 15, 1.2));
+    for (const s of [1, -1]) {
+        const e = s > 0 ? THR : END;
+        const r = (x, y, w, h) => quad(s > 0 ? e + x : e - x - w, y, w, h);
+        for (let i = 0; i < 12; i++) if (i !== 6) MARK.push(r(3, 77 + i * 2.75, 24, 1.4));
+        for (const x of [90, 178]) for (const y of [79, 82, 85, 99, 102, 105]) MARK.push(r(x, y, 14, 1.6));
+        MARK.push(r(234, 80, 27, 7), r(234, 99, 27, 7));
+        for (const x of [350, 433]) for (const y of [82, 86, 98, 102]) MARK.push(r(x, y, 14, 1.6));
+    }
+    const CHEVRONS = [];
+    for (let x = 66; x < 88; x += 10) CHEVRONS.push([M([x, 78], 0.15), M([x + 10, 93], 0.15), M([x, 108], 0.15)]);
+    for (let x = 1612; x < 1720; x += 14) CHEVRONS.push([M([x + 10, 76], 0.15), M([x, 93], 0.15), M([x + 10, 110], 0.15)]);
+
+    // R10 Runway Holding Position Lines (matching blue lines on RCSS Aerodrome Chart)
+    const HOLD_LINES = [
+        [M([248, 144], 0.16), M([228, 184], 0.16)], // Taxiway W holding position
+        [M([472, 138], 0.16), M([490, 162], 0.16)]  // Taxiway WH holding position
+    ];
+    // Red Stop Bar Lights along each holding position line
+    const HOLD_LIGHTS = [];
+    for (const [p1, p2] of HOLD_LINES) {
+        const count = 7;
+        for (let i = 0; i < count; i++) {
+            const t = i / (count - 1);
+            HOLD_LIGHTS.push([
+                p1[0] + (p2[0] - p1[0]) * t,
+                p1[1] + (p2[1] - p1[1]) * t,
+                0.35
+            ]);
+        }
+    }
+
+    /* ---------- Seeded Random, City, Hills, Buildings & Trees ---------- */
+    let sd = 17;
+    const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const CITY = [];
+    for (let a = -215; a < 60; ) {
+        const w = 0.28 + rnd() * 0.85;
+        CITY.push([a, w, 0.14 + rnd() * rnd() * 0.65, rnd()]);
+        a += w * (0.75 + rnd() * 0.45);
+    }
+    // 機場南面遠方台北市區高樓大廈 (含信義計畫區摩天大樓群，az = Math.PI + a * RAD)
+    const SOUTH_HIGHRISE = [];
+    for (let i = 0; i < 38; i++) {
+        // 涵蓋南面 (a ≈ -90°) 到東南面信義區 (a ≈ -145°) 與西南面 (a ≈ -55°)
+        const a = -155 + rnd() * 100;
+        const w = 0.55 + rnd() * 1.1;
+        // 靠近信義計畫區 (a ≈ -135°) 樓層較高
+        const xinyiBoost = Math.exp(-Math.pow((a + 135) / 18, 2)) * 2.2;
+        const h = 0.75 + rnd() * 1.35 + xinyiBoost;
+        SOUTH_HIGHRISE.push([a, w, h, rnd()]);
+    }
+    const HILL = a => 0.62 + 0.34 * Math.sin(a * 0.11 + 1) + 0.16 * Math.sin(a * 0.31) + 0.06 * Math.sin(a * 1.3) + 0.02 * Math.sin(a * 5);
+
+    const NORTH_BLD = [];
+    for (let i = 0; i < 84; i++) {
+        const x = 40 + rnd() * 1680;
+        const y = -85 - rnd() * 260;
+        const w = 18 + rnd() * 32, d = 16 + rnd() * 24, h = 10 + rnd() * 18;
+        NORTH_BLD.push({ p: [[x, y], [x + w, y], [x + w, y + d], [x, y + d]], z: h, c: rnd() > 0.5 ? '#c6c9c4' : '#b8b2a6' });
+    }
+
+    // Dense low-rise urban buildings southwest of the W / WH intersection, outside the airport perimeter
+    const SW_PALETTE = [
+        ['#c8b9a6', '#a89a88', '#736a5e'], // Warm beige
+        ['#b8c2c8', '#98a3aa', '#636c72'], // Cool blue-grey
+        ['#c2a494', '#a38778', '#6e5b51'], // Muted terracotta
+        ['#c9c7bc', '#a9a79d', '#706f68'], // Off-white concrete
+        ['#b4bca8', '#959d8a', '#616859'], // Soft sage grey
+        ['#b9b0c2', '#9b92a3', '#66606b'], // Slate lavender
+        ['#c7ba9c', '#a89c80', '#706855']  // Sand yellow
+    ];
+    const SW_BLD = [];
+    for (let i = 0; i < 65; i++) {
+        const x = -120 + rnd() * 440;
+        const y = 260 + rnd() * 260;
+        if (x > 250 && y < 340) continue; // Keep inside airport / HEL apron clear
+        const w = 14 + rnd() * 26, d = 14 + rnd() * 22, h = 6 + rnd() * 10;
+        const pal = SW_PALETTE[Math.floor(rnd() * SW_PALETTE.length)];
+        SW_BLD.push({ p: [[x, y], [x + w, y], [x + w, y + d], [x, y + d]], z: h, c: pal[0], c2: pal[1], roof: pal[2] });
+    }
+
+    const TREES = [];
+    const CLEAR_PAD = 100 / MPX; // 100m buffer around runway & EMAS
+    const inRunwayClearZone = (x, y) => (
+        // 西側從 62 (Stopway/西保護區) 再往外推 100m，東側從 1728 (EMAS 末端) 再往外推 100m
+        x > 62 - CLEAR_PAD && x < 1728 + CLEAR_PAD && y > 72 - CLEAR_PAD && y < 114 + CLEAR_PAD
+    );
+    for (let i = 0; i < 420; i++) {
+        const sec = i % 4;
+        let x, y;
+        if (sec === 0) { x = -120 + rnd() * 1950; y = -20 - rnd() * 190; }
+        else if (sec === 1) { x = -300 + rnd() * 320; y = -120 + rnd() * 480; }
+        else if (sec === 2) { x = 1660 + rnd() * 360; y = -120 + rnd() * 480; }
+        else { x = -100 + rnd() * 1950; y = 490 + rnd() * 220; }
+        if (inRunwayClearZone(x, y)) continue;
+        TREES.push({ x: x * MPX, y: y * MPX, h: 6 + rnd() * 7, r: 3.2 + rnd() * 3.0, shade: Math.floor(rnd() * 3) });
+    }
+    // Double trees west of R10 threshold (keeping 100m clear of threshold)
+    for (let i = 0; i < 160; i++) {
+        const x = -280 + rnd() * 330;
+        const y = -120 + rnd() * 460;
+        if (inRunwayClearZone(x, y)) continue;
+        TREES.push({ x: x * MPX, y: y * MPX, h: 5.5 + rnd() * 7.5, r: 3.0 + rnd() * 3.2, shade: Math.floor(rnd() * 3) });
+    }
+
+    /* ---------- 3D Projection Math ---------- */
+    const vw = $('view'), vx = vw.getContext('2d');
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const aim = () => {
+        const { y, p, f } = cam, c = Math.cos, s = Math.sin;
+        B = { f: [c(y) * c(p), s(y) * c(p), s(p)], r: [-s(y), c(y), 0], u: [-c(y) * s(p), -s(y) * s(p), c(p)], F: VWd / 2 / Math.tan(f / 2) };
+    };
+    const rel = q => {
+        const d = [q[0] - EYE[0], q[1] - EYE[1], q[2] - EYE[2]];
+        return [dot(d, B.r), dot(d, B.u), dot(d, B.f)];
+    };
+    const scr = v => [VWd / 2 + B.F * v[0] / v[2], VH / 2 - B.F * v[1] / v[2]];
+    const angPt = (a, e) => {
+        const az = Math.PI + a * RAD;
+        const d = [Math.cos(az), Math.sin(az), Math.tan(e * RAD)];
+        return [dot(d, B.r), dot(d, B.u), dot(d, B.f)];
+    };
+    const fog = (c, d) => {
+        const hz = TIME_PRESETS[timeMode].haze;
+        const k = 1 - Math.exp(-d / 12000);
+        return `rgb(${c.map((v, i) => (v + (hz[i] - v) * k) | 0)})`;
+    };
+    const face = (pts, c) => {
+        const v = pts.map(rel), o = [];
+        v.forEach((a, i) => {
+            const b = v[(i + 1) % v.length];
+            if (a[2] > 4) o.push(a);
+            if ((a[2] > 4) !== (b[2] > 4)) {
+                const t = (4 - a[2]) / (b[2] - a[2]);
+                o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 4]);
+            }
+        });
+        if (o.length < 3) return;
+        vx.fillStyle = c;
+        vx.beginPath();
+        o.forEach((q, i) => { const [x, y] = scr(q); i ? vx.lineTo(x, y) : vx.moveTo(x, y); });
+        vx.closePath();
+        vx.fill();
+    };
+    const stroke3D = (pts, color, width) => {
+        vx.strokeStyle = color;
+        vx.lineWidth = width;
+        vx.beginPath();
+        let pen = false;
+        for (let i = 0; i < pts.length; i++) {
+            const v = rel(pts[i]);
+            if (v[2] < 6) { pen = false; continue; }
+            const [x, y] = scr(v);
+            if (!pen) { vx.moveTo(x, y); pen = true; } else vx.lineTo(x, y);
+        }
+        vx.stroke();
+    };
+
+    /* ---------- 3D Aircraft Meshes ---------- */
+    function buildJetMesh() {
+        const F = [], R = 0.046, N = 10;
+        const S = [[0.5, 0.1, -0.012], [0.47, 0.52, -0.007], [0.42, 0.88, 0], [0.34, 1, 0], [-0.2, 1, 0], [-0.38, 0.6, 0.012], [-0.5, 0.14, 0.026]];
+        for (let i = 0; i < S.length - 1; i++) {
+            for (let j = 0; j < N; j++) {
+                const pt = (m, n) => { const t = n / N * 2 * Math.PI, q = S[m]; return [q[0], Math.cos(t) * q[1] * R, Math.sin(t) * q[1] * R + q[2]]; };
+                const k = Math.sin(((j + 0.5) / N) * 2 * Math.PI) < -0.15 ? 4 : 0;
+                F.push([[pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j)], k]);
+            }
+        }
+        for (const g of [1, -1]) {
+            F.push([[[0.13, 0.03 * g, -0.02], [-0.1, 0.46 * g, 0.03], [-0.145, 0.46 * g, 0.03], [-0.06, 0.03 * g, -0.02]], 1]);
+            F.push([[[-0.38, 0.01 * g, 0.02], [-0.46, 0.17 * g, 0.035], [-0.495, 0.17 * g, 0.035], [-0.47, 0.01 * g, 0.02]], 1]);
+            const y = 0.16 * g, z = -0.045, e = 0.027;
+            for (let j = 0; j < 8; j++) {
+                const p = (x, n) => [x, y + Math.cos(n * Math.PI / 4) * e, z + Math.sin(n * Math.PI / 4) * e];
+                F.push([[p(0.11, j), p(0.11, j + 1), p(0.0, j + 1), p(0.0, j)], 2]);
+            }
+        }
+        F.push([[[-0.32, 0, 0.035], [-0.45, 0, 0.19], [-0.51, 0, 0.19], [-0.48, 0, 0.03]], 3]);
+        return F;
+    }
+
+    function buildATR72Mesh() {
+        const F = [], R = 0.052, N = 8;
+        const S = [[0.5, 0.12, -0.01], [0.42, 0.9, 0], [-0.24, 0.95, 0], [-0.42, 0.52, 0.015], [-0.5, 0.15, 0.028]];
+        for (let i = 0; i < S.length - 1; i++) {
+            for (let j = 0; j < N; j++) {
+                const pt = (m, n) => { const t = n / N * 2 * Math.PI, q = S[m]; return [q[0], Math.cos(t) * q[1] * R, Math.sin(t) * q[1] * R + q[2]]; };
+                F.push([[pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j)], 0]);
+            }
+        }
+        for (const g of [1, -1]) {
+            F.push([[[0.08, 0, 0.055], [0.05, 0.5 * g, 0.058], [-0.01, 0.5 * g, 0.058], [-0.03, 0, 0.055]], 1]);
+            F.push([[[-0.43, 0, 0.19], [-0.45, 0.13 * g, 0.19], [-0.49, 0.13 * g, 0.19], [-0.5, 0, 0.19]], 1]);
+            F.push([[[0.16, 0.15 * g, 0.045], [0.16, 0.17 * g, 0.045], [-0.02, 0.17 * g, 0.045], [-0.02, 0.15 * g, 0.045]], 2]);
+        }
+        F.push([[[-0.32, 0, 0.035], [-0.45, 0, 0.19], [-0.51, 0, 0.19], [-0.48, 0, 0.03]], 3]);
+        return F;
+    }
+
+    function buildC130Mesh() {
+        const F = [], R = 0.072, N = 8;
+        const S = [[0.48, 0.16, -0.01], [0.38, 0.9, 0], [-0.18, 0.95, 0], [-0.36, 0.65, 0.02], [-0.5, 0.22, 0.06]];
+        for (let i = 0; i < S.length - 1; i++) {
+            for (let j = 0; j < N; j++) {
+                const pt = (m, n) => { const t = n / N * 2 * Math.PI, q = S[m]; return [q[0], Math.cos(t) * q[1] * R, Math.sin(t) * q[1] * R + q[2]]; };
+                F.push([[pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j)], (i + j) % 2 ? 0 : 1]);
+            }
+        }
+        for (const g of [1, -1]) {
+            F.push([[[0.1, 0, 0.068], [0.06, 0.56 * g, 0.07], [-0.03, 0.56 * g, 0.07], [-0.06, 0, 0.068]], 2]);
+            F.push([[[-0.4, 0, 0.045], [-0.46, 0.22 * g, 0.05], [-0.51, 0.22 * g, 0.05], [-0.49, 0, 0.045]], 1]);
+            for (const ey of [0.18, 0.34]) {
+                F.push([[[0.16, ey * g, 0.058], [0.16, (ey + 0.03) * g, 0.058], [0.02, (ey + 0.03) * g, 0.058], [0.02, ey * g, 0.058]], 3]);
+            }
+        }
+        F.push([[[-0.32, 0, 0.045], [-0.44, 0, 0.25], [-0.52, 0, 0.25], [-0.5, 0, 0.04]], 0]);
+        return F;
+    }
+
+    const MESHES = { A21N: buildJetMesh(), AT76: buildATR72Mesh(), C130: buildC130Mesh() };
+    const LIVERIES = {
+        EVA:  [[240, 242, 240], [186, 194, 196], [220, 224, 226], [0, 122, 68], [0, 108, 58]],
+        UIA:  [[244, 246, 244], [190, 198, 202], [244, 246, 244], [0, 118, 62], [0, 115, 65]],
+        ROCA: [[82, 102, 74],   [68, 84, 60],    [104, 122, 86], [56, 68, 50],   [48, 58, 44]]
+    };
+
+    const drawPlane = (a, now) => {
+        const l = a.len;
+        const ch = Math.cos(a.h), sh = Math.sin(a.h);
+        const cp = Math.cos(a.pit * RAD), sp = Math.sin(a.pit * RAD);
+        const o = [a.x * MPX, a.y * MPX, a.alt + l * 0.088];
+        const T3 = p => {
+            const x = p[0] * l * cp - p[2] * l * sp, y = p[1] * l, z = p[0] * l * sp + p[2] * l * cp;
+            return [o[0] + x * ch - y * sh, o[1] + x * sh + y * ch, o[2] + z];
+        };
+        const c = rel(o);
+        if (c[2] < 15) return;
+        const [, , ] = scr(c), size = l * B.F / c[2], D3 = Math.hypot(...c);
+        if (a.alt < 40) {
+            face([[0.45, -0.06], [-0.1, -0.45], [-0.5, 0], [-0.1, 0.45], [0.45, 0.06]].map(p => {
+                const x = p[0] * l, y = p[1] * l;
+                return [o[0] + x * ch - y * sh, o[1] + x * sh + y * ch, 0.2];
+            }), 'rgba(10,14,12,0.34)');
+        }
+        // Landing Gear (visible on ground and retracts smoothly above ~36 m / 120 ft)
+        if (a.alt < 45 && size > 6) {
+            const gearExt = a.alt < 12 ? 1 : Math.max(0, 1 - (a.alt - 12) / 28);
+            const drop = -0.088 * gearExt;
+            vx.strokeStyle = fog([45, 48, 52], D3);
+            vx.fillStyle = vx.strokeStyle;
+            vx.lineWidth = Math.max(0.8, size * 0.015);
+            for (const [gx, gy] of [[0.34, 0], [-0.03, 0.055], [-0.03, -0.055]]) {
+                const vTop = rel(T3([gx, gy, -0.025]));
+                const vBot = rel(T3([gx, gy, drop]));
+                if (vTop[2] < 10 || vBot[2] < 10) continue;
+                const pTop = scr(vTop), pBot = scr(vBot);
+                vx.beginPath(); vx.moveTo(pTop[0], pTop[1]); vx.lineTo(pBot[0], pBot[1]); vx.stroke();
+                vx.beginPath(); vx.arc(pBot[0], pBot[1], Math.max(1.2, size * 0.016), 0, 7); vx.fill();
+
+                // Landing / Taxi light glow on extended gear (stronger at dusk & night)
+                if (gearExt > 0.25) {
+                    const isNose = gx > 0;
+                    const vL = rel(T3([gx + (isNose ? 0.02 : 0.015), gy, drop * 0.65]));
+                    if (vL[2] > 10) {
+                        const [lx, ly] = scr(vL);
+                        const rL = Math.max(2.0, size * (isNose ? 0.055 : 0.04));
+                        const alpha = timeMode === 'night' ? 0.92 : (timeMode === 'dusk' ? 0.65 : 0.35);
+                        const gL = vx.createRadialGradient(lx, ly, 0, lx, ly, rL * 2.4);
+                        gL.addColorStop(0, `rgba(255, 252, 232, ${alpha})`);
+                        gL.addColorStop(0.45, `rgba(255, 236, 175, ${alpha * 0.45})`);
+                        gL.addColorStop(1, 'rgba(255, 225, 140, 0)');
+                        vx.fillStyle = gL;
+                        vx.beginPath();
+                        vx.arc(lx, ly, rL * 2.4, 0, 7);
+                        vx.fill();
+                        vx.fillStyle = `rgba(255, 255, 245, ${Math.min(1, alpha + 0.1)})`;
+                        vx.beginPath();
+                        vx.arc(lx, ly, Math.max(1.2, rL * 0.45), 0, 7);
+                        vx.fill();
+                    }
+                }
+            }
+        }
+        // Draw 3D aircraft mesh faces (depth-sorted)
+        const mesh = MESHES[a.ty] || MESHES.A21N;
+        const liv = LIVERIES[a.liv] || LIVERIES.EVA;
+        const sun = TIME_PRESETS[timeMode].sun;
+        const amb = TIME_PRESETS[timeMode].ambient;
+        const tris = [];
+        for (const [pts, ci] of mesh) {
+            const wPts = pts.map(T3);
+            const vPts = wPts.map(rel);
+            const cz = vPts.reduce((s, p) => s + p[2], 0) / vPts.length;
+            if (cz < 10) continue;
+            const e1 = [wPts[1][0] - wPts[0][0], wPts[1][1] - wPts[0][1], wPts[1][2] - wPts[0][2]];
+            const e2 = [wPts[2][0] - wPts[0][0], wPts[2][1] - wPts[0][1], wPts[2][2] - wPts[0][2]];
+            const nx = e1[1] * e2[2] - e1[2] * e2[1];
+            const ny = e1[2] * e2[0] - e1[0] * e2[2];
+            const nz = e1[0] * e2[1] - e1[1] * e2[0];
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            const lit = amb + (1 - amb) * Math.max(0, (nx * sun[0] + ny * sun[1] + nz * sun[2]) / nl);
+            const base = liv[ci] || liv[0];
+            const rgb = base.map(ch => Math.min(255, Math.round(ch * lit)));
+            tris.push({ z: cz, wPts, c: fog(rgb, D3) });
+        }
+        tris.sort((p, q) => q.z - p.z);
+        for (const t of tris) face(t.wPts, t.c);
+    };
+
+    /* ---------- Audio Engine ---------- */
+    let audioCtx = null, noiseGain = null, isMuted = false;
+    function initAudio() {
+        if (audioCtx) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+        const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 2, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf; src.loop = true;
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'lowpass'; filter.frequency.value = 340;
+        noiseGain = audioCtx.createGain(); noiseGain.gain.value = 0;
+        src.connect(filter); filter.connect(noiseGain); noiseGain.connect(audioCtx.destination);
+        src.start();
+    }
+    function updateEngineSound(level, active) {
+        if (!noiseGain || isMuted || !active) { if (noiseGain && audioCtx) noiseGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.15); return; }
+        noiseGain.gain.setTargetAtTime(Math.min(0.28, level), audioCtx.currentTime, 0.15);
+    }
+
+    /* ---------- Taxi Routes & Departure Cycle ---------- */
+    const ROUTES = {
+        UIA8601: { cs: 'UIA8601', ty: 'AT76', liv: 'UIA',  len: 27.2, vr: 112 * KT, ta: 1.75, holdBack: 385, path: new Path([[650,240],[620,243],[562,253],[560,318],[548,350],[472,306],[412,262],[372,240],[276,187],[208,155],[128,150],[105,124],[116,97],[148,93]], 2) },
+        C621:    { cs: 'C621',    ty: 'C130', liv: 'ROCA', len: 29.8, vr: 118 * KT, ta: 1.65, holdBack: 875, path: new Path([[1260,180],[1214,245],[1122,272],[1032,300],[920,332],[784,342],[620,353.6],[548,350],[480,310],[444,280],[438,232],[444,196],[460,168],[484,148],[556,112],[620,95],[148,93]], 2) },
+        EVA011:  { cs: 'EVA011',  ty: 'A21N', liv: 'EVA',  len: 44.5, vr: 145 * KT, ta: 2.1,  holdBack: 395, path: new Path([[835,340],[784,342],[620,353.6],[548,350],[472,306],[412,262],[372,240],[276,187],[208,155],[128,150],[105,124],[116,97],[148,93]], 2) }
+    };
+    const CYCLE = ['UIA8601', 'C621', 'EVA011'];
+    let cycleIdx = 0;
+
+    const ac = { cs: 'EVA162', ty: 'A21N', liv: 'EVA', len: 44.5, vr: 145 * KT, ta: 2.1, x: THR + 50, y: RY, alt: 0, v: 0, pit: 0, h: 0 };
+    const taxiQueue = {
+        UIA8601: { st: 'wait', s: 0, x: 0, y: 0, h: 0, path: ROUTES.UIA8601.path, ty: 'AT76', liv: 'UIA',  len: 27.2 },
+        C621:    { st: 'hidden', s: 0, x: 0, y: 0, h: 0, path: ROUTES.C621.path,    ty: 'C130', liv: 'ROCA', len: 29.8 },
+        EVA011:  { st: 'hidden', s: 0, x: 0, y: 0, h: 0, path: ROUTES.EVA011.path,  ty: 'A21N', liv: 'EVA',  len: 44.5 }
+    };
+    let simState = 'idle'; // idle | hold | lineup | turn180 | countdown | roll | air
+    let isPaused = false, elapsed = 0, countdown = 0, activeFlight = 'EVA162', simSpeed = 1;
+    let clearedToTakeoff = false;
+
+    const updateHUD = () => {
+        $('hudCall').textContent = `${ac.cs} · ${ac.ty}`;
+        $('hudSpd').textContent = `${Math.round(ac.v / KT)} kt`;
+        $('hudAlt').textContent = `${Math.round(ac.alt * 3.28084)} ft`;
+    };
+
+    function stepSim(dt) {
+        if (isPaused) return;
+        elapsed += dt;
+        // Update background taxiing aircraft: always hold short behind the holding position line before entering R10
+        for (const k of CYCLE) {
+            const q = taxiQueue[k];
+            if (q.st === 'taxi' || q.st === 'hold') {
+                const holdBack = ROUTES[k].holdBack || 320;
+                const maxS = q.path.len - holdBack;
+                if (q.s < maxS) {
+                    q.st = 'taxi';
+                    q.s = Math.min(maxS, q.s + 11.5 * dt);
+                } else {
+                    q.st = 'hold';
+                }
+                const p = q.path.at(q.s);
+                q.x = p.x / MPX; q.y = p.y / MPX; q.h = p.h;
+            }
+        }
+        if (simState === 'countdown') {
+            countdown -= dt;
+            $('countdownBox').classList.remove('hidden');
+            $('countdownText').textContent = Math.max(1, Math.ceil(countdown));
+            $('hudPhase').textContent = `${ac.cs} 倒數放行`;
+            $('hudPhase').className = 'font-bold text-[#6fd58a]';
+            updateEngineSound(0.08, true);
+            if (countdown <= 0) {
+                $('countdownBox').classList.add('hidden');
+                simState = 'roll';
+                $('hudPhase').textContent = `${ac.cs} 起飛滾行`;
+            }
+        } else if (simState === 'roll') {
+            ac.v += ac.ta * dt;
+            ac.x += (ac.v * dt) / MPX;
+            ac.alt = 0;
+            ac.pit = ac.v > ac.vr * 0.85 ? Math.min(8, (ac.v - ac.vr * 0.85) * 0.5) : 0;
+            updateEngineSound(0.12 + (ac.v / ac.vr) * 0.14, true);
+            if (ac.v >= ac.vr) {
+                simState = 'air';
+                $('hudPhase').textContent = `${ac.cs} 離陸爬升`;
+            }
+        } else if (simState === 'air') {
+            ac.v = Math.min(ac.vr * 1.25, ac.v + 0.8 * dt);
+            ac.pit = Math.min(13, ac.pit + 3.2 * dt);
+            ac.x += (ac.v * Math.cos(ac.pit * RAD) * dt) / MPX;
+            ac.alt += ac.v * Math.sin(ac.pit * RAD) * dt;
+            const altFt = ac.alt * 3.28084;
+            updateEngineSound(Math.max(0.05, 0.24 - altFt / 8000), true);
+            // Trigger next aircraft taxi-out once departing aircraft climbs past 300 ft
+            const nextKey = CYCLE[cycleIdx % CYCLE.length];
+            const nextQ = taxiQueue[nextKey];
+            if (altFt >= 300 && (nextQ.st === 'wait' || nextQ.st === 'hidden')) {
+                nextQ.st = 'taxi';
+                nextQ.s = 0;
+            }
+            // Finish at 1,500 ft and hand off control to next aircraft (waiting short of runway holding line)
+            if (altFt >= 1500) {
+                const handoffKey = CYCLE[cycleIdx % CYCLE.length];
+                cycleIdx++;
+                const cfg = ROUTES[handoffKey];
+                const qObj = taxiQueue[handoffKey];
+                activeFlight = handoffKey;
+                ac.cs = cfg.cs; ac.ty = cfg.ty; ac.liv = cfg.liv;
+                ac.len = cfg.len; ac.vr = cfg.vr; ac.ta = cfg.ta;
+                ac.alt = 0; ac.pit = 0;
+                clearedToTakeoff = false;
+                if (qObj.st === 'hidden' || qObj.st === 'wait') {
+                    qObj.st = 'taxi';
+                    qObj.s = 0;
+                }
+                const startP = qObj.path.at(qObj.s);
+                ac.x = startP.x / MPX; ac.y = startP.y / MPX; ac.h = startP.h;
+                qObj.st = 'hidden';
+                simState = 'hold';
+                $('hudPhase').textContent = `${ac.cs} 停止線前等待指令`;
+                $('hudPhase').className = 'font-bold text-[#ffd76a]';
+                $('btnStart').disabled = false;
+                $('btnPause').disabled = true;
+                updateEngineSound(0.04, true);
+            }
+        } else if (simState === 'hold') {
+            const qObj = taxiQueue[activeFlight];
+            const holdBack = ROUTES[activeFlight].holdBack || 320;
+            const maxS = qObj.path.len - holdBack;
+            if (qObj.s < maxS) {
+                ac.v = 10.5;
+                qObj.s = Math.min(maxS, qObj.s + ac.v * dt);
+                const p = qObj.path.at(qObj.s);
+                ac.x = p.x / MPX; ac.y = p.y / MPX; ac.h = p.h;
+                updateEngineSound(0.06, true);
+            } else {
+                ac.v = 0;
+                const p = qObj.path.at(qObj.s);
+                ac.x = p.x / MPX; ac.y = p.y / MPX; ac.h = p.h;
+                updateEngineSound(0, false);
+            }
+        } else if (simState === 'lineup') {
+            const qObj = taxiQueue[activeFlight];
+            const rem = qObj.path.len - qObj.s;
+            ac.v = rem < 45 ? Math.max(2.0, rem * 0.25) : 10.5;
+            qObj.s = Math.min(qObj.path.len, qObj.s + ac.v * dt);
+            const p = qObj.path.at(qObj.s);
+            ac.x = p.x / MPX; ac.y = p.y / MPX; ac.h = p.h;
+            ac.alt = 0; ac.pit = 0;
+            updateEngineSound(0.08, true);
+            if (qObj.s >= qObj.path.len) {
+                ac.x = THR + 50; ac.y = RY;
+                qObj.s = 0;
+                if (activeFlight === 'C621') {
+                    ac.v = 1.5; ac.h = Math.PI;
+                    simState = 'turn180';
+                    $('hudPhase').textContent = 'C621 跑道頭迴轉 180°';
+                    $('hudPhase').className = 'font-bold text-[#7ddcf2]';
+                } else if (clearedToTakeoff) {
+                    ac.h = 0;
+                    clearedToTakeoff = false;
+                    simState = 'countdown';
+                    countdown = 2.0;
+                    $('hudPhase').textContent = `${ac.cs} 獲准起飛`;
+                    $('hudPhase').className = 'font-bold text-[#6fd58a]';
+                } else {
+                    ac.h = 0; ac.v = 0;
+                    simState = 'idle';
+                    $('hudPhase').textContent = `${ac.cs} 待命對正`;
+                    $('hudPhase').className = 'font-bold text-[#ffd76a]';
+                    $('btnStart').disabled = false;
+                    $('btnPause').disabled = true;
+                    updateEngineSound(0, false);
+                }
+            }
+        } else if (simState === 'turn180') {
+            const turnRate = 26 * RAD;
+            ac.h -= turnRate * dt;
+            ac.v = 1.2;
+            updateEngineSound(0.07, true);
+            if (ac.h <= 0) {
+                ac.h = 0;
+                if (clearedToTakeoff) {
+                    clearedToTakeoff = false;
+                    simState = 'countdown';
+                    countdown = 2.0;
+                    $('hudPhase').textContent = `${ac.cs} 獲准起飛`;
+                    $('hudPhase').className = 'font-bold text-[#6fd58a]';
+                } else {
+                    ac.v = 0;
+                    simState = 'idle';
+                    $('hudPhase').textContent = `${ac.cs} 待命對正`;
+                    $('hudPhase').className = 'font-bold text-[#ffd76a]';
+                    $('btnStart').disabled = false;
+                    $('btnPause').disabled = true;
+                    updateEngineSound(0, false);
+                }
+            }
+        }
+        updateHUD();
+    }
+
+    function startLineup() {
+        if (simState !== 'hold') return;
+        initAudio();
+        clearedToTakeoff = false;
+        simState = 'lineup';
+        isPaused = false;
+        $('hudPhase').textContent = `${ac.cs} 滑入跑道 10 等待`;
+        $('hudPhase').className = 'font-bold text-[#7ddcf2]';
+        $('btnStart').disabled = true;
+        $('btnPause').disabled = false;
+        $('btnPause').textContent = '暫停';
+    }
+
+    function startTakeoff() {
+        if (simState === 'hold') {
+            initAudio();
+            clearedToTakeoff = true;
+            simState = 'lineup';
+            isPaused = false;
+            $('hudPhase').textContent = `${ac.cs} 進跑道並準備起飛`;
+            $('hudPhase').className = 'font-bold text-[#6fd58a]';
+            $('btnStart').disabled = true;
+            $('btnPause').disabled = false;
+            $('btnPause').textContent = '暫停';
+            return;
+        }
+        if (simState === 'lineup' || simState === 'turn180') {
+            clearedToTakeoff = true;
+            $('hudPhase').textContent = `${ac.cs} 獲准起飛（對正後離陸）`;
+            $('hudPhase').className = 'font-bold text-[#6fd58a]';
+            return;
+        }
+        if (simState !== 'idle') return;
+        initAudio();
+        simState = 'countdown';
+        countdown = 3.0;
+        isPaused = false;
+        $('btnStart').disabled = true;
+        $('btnPause').disabled = false;
+        $('btnPause').textContent = '暫停';
+    }
+
+    function resetAll() {
+        simState = 'idle'; isPaused = false; elapsed = 0; cycleIdx = 0; activeFlight = 'EVA162';
+        clearedToTakeoff = false;
+        Object.assign(ac, { cs: 'EVA162', ty: 'A21N', liv: 'EVA', len: 44.5, vr: 145 * KT, ta: 2.1, x: THR + 50, y: RY, alt: 0, v: 0, pit: 0, h: 0 });
+        taxiQueue.UIA8601.st = 'wait'; taxiQueue.UIA8601.s = 0;
+        taxiQueue.C621.st = 'hidden'; taxiQueue.C621.s = 0;
+        taxiQueue.EVA011.st = 'hidden'; taxiQueue.EVA011.s = 0;
+        $('countdownBox').classList.add('hidden');
+        $('hudPhase').textContent = 'EVA162 待命對正';
+        $('hudPhase').className = 'font-bold text-[#ffd76a]';
+        $('btnStart').disabled = false; $('btnPause').disabled = true; $('btnPause').textContent = '暫停';
+        updateEngineSound(0, false);
+        updateHUD();
+    }
+
+    /* ---------- Render Loop ---------- */
+    function drawCam(now) {
+        VWd = vw.clientWidth; VH = vw.clientHeight;
+        const dpr = Math.min(2, devicePixelRatio || 1);
+        if (vw.width !== (VWd * dpr | 0) || vw.height !== (VH * dpr | 0)) { vw.width = VWd * dpr; vw.height = VH * dpr; }
+        if (!VWd || !VH) return;
+
+        let targetCam = camZone === 'head' ? WIDE_HEAD : (camZone === 'roll' ? WIDE_ROLL : WIDE_APRON);
+        if (mode === 'tele') {
+            const d = [ac.x * MPX - EYE[0], ac.y * MPX - EYE[1], ac.alt + ac.len * 0.08 - EYE[2]];
+            const R = Math.hypot(...d);
+            let y = Math.atan2(d[1], d[0]); if (y < 0) y += 2 * Math.PI;
+            targetCam = { y, p: Math.asin(d[2] / R), f: Math.max(2 * RAD, Math.min(52 * RAD, ac.len / R * 3.8)) };
+        }
+        const q = camT && now - camT > 600 ? 1 : 0.14; camT = now;
+        for (const k in cam) cam[k] = k === 'f' ? cam.f * (targetCam.f / cam.f) ** q : cam[k] + (targetCam[k] - cam[k]) * q;
+        aim();
+
+        const P = TIME_PRESETS[timeMode];
+        vx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const hz = VH / 2 + B.F * Math.tan(cam.p);
+        const sk = vx.createLinearGradient(0, Math.min(0, hz - B.F * 0.35), 0, hz);
+        sk.addColorStop(0, P.skyTop);
+        sk.addColorStop(0.55, P.skyMid);
+        sk.addColorStop(1, P.skyBot);
+        vx.fillStyle = sk;
+        vx.fillRect(0, 0, VWd, Math.max(0, hz) + 2);
+        // Celestial bodies: Setting Sun (dusk, west 5°) & Last Quarter Moon (night, east 10°, tilted 30°)
+        if (timeMode === 'dusk') {
+            const vSun = angPt(0, 5); // West (az = Math.PI) at 5° elevation
+            if (vSun[2] > 0.05) {
+                const [sx, sy] = scr(vSun);
+                const rSun = Math.max(4.5, B.F * 0.01125); // 25% of original size
+                const gSun = vx.createRadialGradient(sx, sy, rSun * 0.2, sx, sy, rSun * 4.2);
+                gSun.addColorStop(0, 'rgba(255, 242, 205, 0.98)');
+                gSun.addColorStop(0.22, 'rgba(255, 178, 92, 0.85)');
+                gSun.addColorStop(0.55, 'rgba(240, 112, 68, 0.28)');
+                gSun.addColorStop(1, 'rgba(240, 112, 68, 0)');
+                vx.fillStyle = gSun;
+                vx.beginPath(); vx.arc(sx, sy, rSun * 4.2, 0, 7); vx.fill();
+                vx.fillStyle = '#fff0c4';
+                vx.beginPath(); vx.arc(sx, sy, rSun, 0, 7); vx.fill();
+            }
+        } else if (timeMode === 'night') {
+            const vMoon = angPt(180, 10); // East (az = 0) at 10° elevation
+            if (vMoon[2] > 0.05) {
+                const [mx, my] = scr(vMoon);
+                const rMoon = Math.max(10, B.F * 0.022);
+                const gMoon = vx.createRadialGradient(mx, my, rMoon * 0.3, mx, my, rMoon * 3.8);
+                gMoon.addColorStop(0, 'rgba(235, 242, 255, 0.55)');
+                gMoon.addColorStop(0.35, 'rgba(170, 195, 235, 0.18)');
+                gMoon.addColorStop(1, 'rgba(170, 195, 235, 0)');
+                vx.fillStyle = gMoon;
+                vx.beginPath(); vx.arc(mx, my, rMoon * 3.8, 0, 7); vx.fill();
+                vx.save();
+                vx.translate(mx, my);
+                vx.rotate(-60 * RAD); // Tilt terminator so the flat edge faces upward at 30°
+                vx.beginPath();
+                // Last quarter moon (left half illuminated)
+                vx.arc(0, 0, rMoon, Math.PI / 2, Math.PI * 1.5, false);
+                vx.closePath();
+                vx.fillStyle = '#eef4ff';
+                vx.fill();
+                vx.restore();
+            }
+        }
+
+        // Distant hills
+        const a0 = (cam.y - Math.PI) / RAD, hf = (cam.f / RAD) * 0.65, st = hf / 24;
+        const hg = vx.createLinearGradient(0, hz - B.F * 0.025, 0, hz);
+        hg.addColorStop(0, P.hillTop); hg.addColorStop(1, P.hillBot);
+        vx.fillStyle = hg; vx.beginPath(); vx.moveTo(-5, hz + 2);
+        for (let a = a0 - hf; a <= a0 + hf; a += st) { const [x, y] = scr(angPt(a, HILL(a))); vx.lineTo(x, y); }
+        vx.lineTo(VWd + 5, hz + 2); vx.fill();
+
+        // Taipei City skyline
+        for (const [a, w, h, c] of CITY) {
+            if (a + w < a0 - hf || a > a0 + hf) continue;
+            const [x, y] = scr(angPt(a, h)), x2 = scr(angPt(a + w, 0))[0];
+            vx.fillStyle = timeMode === 'night' ? `rgb(${26 + c * 18 | 0},${30 + c * 18 | 0},${42 + c * 22 | 0})` : `rgb(${126 + c * 24 | 0},${116 + c * 20 | 0},${116 + c * 16 | 0})`;
+            vx.fillRect(x, y, x2 - x + 0.5, hz - y + 2);
+            const bw = x2 - x;
+            if (P.cityLit && bw > 22) {
+                vx.fillStyle = 'rgba(255,226,170,0.42)';
+                const cols = 4, g = bw / cols, rows = Math.floor((hz - y) / g);
+                for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) if ((i * 7 + j * 5 + (c * 40 | 0)) % 4 < 2) vx.fillRect(x + g * (i + 0.3), y + g * (j + 0.35), g * 0.4, g * 0.3);
+            }
+        }
+
+        // 機場南面遠方台北市區高樓大廈群
+        for (const [a, w, h, c] of SOUTH_HIGHRISE) {
+            if (a + w < a0 - hf || a > a0 + hf) continue;
+            const vTop = angPt(a, h), vBase = angPt(a + w, 0);
+            if (vTop[2] <= 0.05 || vBase[2] <= 0.05) continue;
+            const [x, y] = scr(vTop), x2 = scr(vBase)[0];
+            const bw = x2 - x;
+            if (bw <= 0) continue;
+            const col = timeMode === 'night'
+                ? `rgb(${22 + c * 16 | 0},${28 + c * 18 | 0},${40 + c * 24 | 0})`
+                : (timeMode === 'dusk' ? `rgb(${95 + c * 22 | 0},${92 + c * 20 | 0},${104 + c * 18 | 0})` : `rgb(${112 + c * 26 | 0},${128 + c * 24 | 0},${146 + c * 22 | 0})`);
+            vx.fillStyle = col;
+            vx.fillRect(x, y, bw + 0.6, hz - y + 2);
+            if (P.cityLit && bw > 6) {
+                vx.fillStyle = c > 0.5 ? 'rgba(255, 224, 155, 0.5)' : 'rgba(180, 220, 255, 0.38)';
+                const cols = Math.max(2, Math.min(6, Math.floor(bw / 6)));
+                const rows = Math.max(3, Math.min(18, Math.floor((hz - y) / 7)));
+                for (let r = 0; r < rows; r++) {
+                    for (let ci = 0; ci < cols; ci++) {
+                        if (((r * 11 + ci * 7 + (c * 50 | 0)) % 5) < 2) {
+                            vx.fillRect(x + (ci + 0.2) * (bw / cols), y + (r + 0.25) * ((hz - y) / rows), (bw / cols) * 0.55, Math.max(1.5, ((hz - y) / rows) * 0.45));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 台北 101 (真實相對方位：松山機場塔台視角東南方約 134° 方位 / a = -134°)
+        {
+            const a101 = -134;
+            if (a101 >= a0 - hf - 6 && a101 <= a0 + hf + 6) {
+                const vBase = angPt(a101, 0);
+                if (vBase[2] > 0.05) {
+                    const [cx, by] = scr(vBase);
+                    const [, ty] = scr(angPt(a101, 6.9)); // 508m 高，約 4.2km 外仰角 ~6.9°
+                    const totalH = Math.max(28, by - ty);
+                    const baseW = Math.max(6, totalH * 0.115);
+                    const bodyColor = timeMode === 'night' ? '#253844' : (timeMode === 'dusk' ? '#586d78' : '#73939e');
+                    const edgeColor = timeMode === 'night' ? '#497385' : (timeMode === 'dusk' ? '#869aa3' : '#9bb8c2');
+
+                    // 裙樓 (Podium)
+                    const podH = totalH * 0.22;
+                    vx.fillStyle = bodyColor;
+                    vx.fillRect(cx - baseW * 0.72, by - podH, baseW * 1.44, podH + 2);
+
+                    // 8 節竹節型塔身 (8 stacked flared segments)
+                    const segStart = podH;
+                    const segAreaH = totalH * 0.62;
+                    const segH = segAreaH / 8;
+                    for (let i = 0; i < 8; i++) {
+                        const yBot = by - segStart - i * segH;
+                        const yTop = yBot - segH;
+                        const wBot = baseW * 0.56;
+                        const wTop = baseW * 0.68;
+                        vx.fillStyle = bodyColor;
+                        vx.beginPath();
+                        vx.moveTo(cx - wBot, yBot);
+                        vx.lineTo(cx + wBot, yBot);
+                        vx.lineTo(cx + wTop, yTop);
+                        vx.lineTo(cx - wTop, yTop);
+                        vx.closePath();
+                        vx.fill();
+                        vx.strokeStyle = edgeColor;
+                        vx.lineWidth = 0.7;
+                        vx.stroke();
+                        if (P.cityLit) {
+                            vx.fillStyle = 'rgba(255, 240, 190, 0.45)';
+                            vx.fillRect(cx - wTop * 0.7, yTop + segH * 0.28, wTop * 1.4, Math.max(1.2, segH * 0.22));
+                        }
+                    }
+
+                    // 頂層與尖塔 (Spire)
+                    const yRoof = by - segStart - segAreaH;
+                    const yTip = by - totalH;
+                    vx.fillStyle = edgeColor;
+                    vx.fillRect(cx - baseW * 0.34, yRoof - totalH * 0.04, baseW * 0.68, totalH * 0.04);
+                    vx.strokeStyle = edgeColor;
+                    vx.lineWidth = Math.max(1.2, baseW * 0.14);
+                    vx.beginPath();
+                    vx.moveTo(cx, yRoof - totalH * 0.04);
+                    vx.lineTo(cx, yTip);
+                    vx.stroke();
+
+                    // 塔尖紅色航空障礙燈 (閃爍)
+                    if (now % 1400 < 750 || timeMode !== 'day') {
+                        const rLight = Math.max(1.8, baseW * 0.22);
+                        const gLight = vx.createRadialGradient(cx, yTip, 0, cx, yTip, rLight * 2.8);
+                        gLight.addColorStop(0, 'rgba(255, 70, 50, 0.95)');
+                        gLight.addColorStop(1, 'rgba(255, 70, 50, 0)');
+                        vx.fillStyle = gLight;
+                        vx.beginPath();
+                        vx.arc(cx, yTip, rLight * 2.8, 0, 7);
+                        vx.fill();
+                        vx.fillStyle = '#ff4b3a';
+                        vx.beginPath();
+                        vx.arc(cx, yTip, rLight * 0.6, 0, 7);
+                        vx.fill();
+                    }
+                }
+            }
+        }
+
+        // Green Ground Plane (#7A9677 day)
+        const gr = vx.createLinearGradient(0, hz, 0, Math.max(VH, hz + B.F * 0.25));
+        gr.addColorStop(0, P.grassTop); gr.addColorStop(0.2, P.grassMid); gr.addColorStop(1, P.grassBot);
+        vx.fillStyle = gr; vx.fillRect(0, Math.max(0, hz), VWd, VH);
+
+        // Aprons, Taxiways, Yellow Centerlines (50% brightness, 70% width)
+        APR.forEach(p => face(p.map(q => M(q)), timeMode === 'night' ? '#363b3a' : '#7d807c'));
+        TWY_STRIPS.forEach(p => face(p, timeMode === 'night' ? '#2c302f' : '#6a6e6c'));
+        TWY_CENTERLINES.forEach(c => stroke3D(c, 'rgba(121, 100, 38, 0.85)', 1.12));
+
+        // Runway 10/28, SWY, EMAS & Markings
+        face(quad(62, 75, 32, 36), '#5d605f');
+        face(quad(END, 72, 62, 42), '#5d605f');
+        face(quad(1657, 72, 71, 42), '#685e58');
+        face(quad(THR, 75, END - THR, 36), timeMode === 'night' ? '#26292a' : '#54585a');
+        MARK.forEach(p => face(p, '#e9ebe8'));
+        CHEVRONS.forEach(c => stroke3D(c, '#e6d8a2', 1.5));
+        HOLD_LINES.forEach(line => stroke3D(line, 'rgba(128, 108, 53, 0.5)', 2.4));
+
+        // Red Stop Bar Lights along Holding Position Lines (50% brightness)
+        for (const pt of HOLD_LIGHTS) {
+            const v = rel(pt);
+            if (v[2] < 10) continue;
+            const [lx, ly] = scr(v);
+            const sz = Math.max(1.6, Math.min(4.0, B.F * 0.65 / v[2]));
+            vx.fillStyle = 'rgba(200, 35, 35, 0.5)';
+            vx.beginPath();
+            vx.arc(lx, ly, sz, 0, 7);
+            vx.fill();
+            vx.fillStyle = 'rgba(255, 110, 100, 0.5)';
+            vx.beginPath();
+            vx.arc(lx, ly, sz * 0.48, 0, 7);
+            vx.fill();
+        }
+
+        // Runway Edge & Threshold Lights
+        const lamp = (x, y, c, m) => {
+            const v = rel(M([x, y], 0.5)); if (v[2] < 10) return;
+            const [X, Y] = scr(v), z = Math.max(m, Math.min(3.2, B.F * 0.5 / v[2]));
+            vx.fillStyle = c; vx.fillRect(X - z / 2, Y - z / 2, z, z);
+        };
+        for (let x = THR; x < END; x += 38) { lamp(x, 74, '#fff3cf', 1.1); lamp(x, 112, '#fff3cf', 1.1); }
+        for (let y = 75; y <= 111; y += 4) lamp(THR - 1, y, '#6dff9a', 1.4);
+
+        // Blue Taxiway Edge Lights (illuminated at night)
+        if (timeMode === 'night') {
+            for (const pt of TWY_EDGE_LIGHTS) {
+                const v = rel(pt);
+                if (v[2] < 10) continue;
+                const [tx, ty] = scr(v);
+                if (tx < -10 || tx > VWd + 10 || ty < -10 || ty > VH + 10) continue;
+                const sz = Math.max(1.1, Math.min(2.8, (B.F * 0.45) / v[2]));
+                vx.fillStyle = 'rgba(40, 130, 255, 0.35)';
+                vx.beginPath();
+                vx.arc(tx, ty, sz * 1.9, 0, 7);
+                vx.fill();
+                vx.fillStyle = 'rgba(110, 195, 255, 0.95)';
+                vx.beginPath();
+                vx.arc(tx, ty, sz * 0.65, 0, 7);
+                vx.fill();
+            }
+
+            // 8 Terminal Searchlights illuminating APRON 1 (5 lights) & MIL 1 APRON (3 lights)
+            const SEARCHLIGHTS = [
+                { src: [710, 434, 15], dst: [705, 365, 0.2] },
+                { src: [765, 431, 15], dst: [760, 355, 0.2] },
+                { src: [825, 428, 15], dst: [820, 350, 0.2] },
+                { src: [885, 425, 15], dst: [885, 345, 0.2] },
+                { src: [945, 422, 15], dst: [950, 340, 0.2] },
+                { src: [1175, 374, 14], dst: [1165, 315, 0.2] },
+                { src: [1265, 346, 14], dst: [1255, 285, 0.2] },
+                { src: [1370, 328, 14], dst: [1365, 265, 0.2] }
+            ];
+            for (const sl of SEARCHLIGHTS) {
+                const vS = rel(M([sl.src[0], sl.src[1]], sl.src[2]));
+                const vD = rel(M([sl.dst[0], sl.dst[1]], sl.dst[2]));
+                if (vS[2] < 10 || vD[2] < 10) continue;
+                const [sx, sy] = scr(vS);
+                const [dx, dy] = scr(vD);
+                const spread = Math.max(12, Math.min(48, (B.F * 28) / vD[2]));
+                const beamGrad = vx.createLinearGradient(sx, sy, dx, dy);
+                beamGrad.addColorStop(0, 'rgba(255, 248, 214, 0.55)');
+                beamGrad.addColorStop(0.55, 'rgba(255, 238, 185, 0.18)');
+                beamGrad.addColorStop(1, 'rgba(255, 232, 165, 0)');
+                vx.fillStyle = beamGrad;
+                vx.beginPath();
+                const rSrc = Math.max(4.5, Math.min(11, (B.F * 2.8) / vS[2]));
+                const gSrc = vx.createRadialGradient(sx, sy, 0, sx, sy, rSrc * 3.8);
+                gSrc.addColorStop(0, 'rgba(255, 255, 245, 1)');
+                gSrc.addColorStop(0.25, 'rgba(255, 242, 195, 0.85)');
+                gSrc.addColorStop(0.6, 'rgba(255, 225, 150, 0.28)');
+                gSrc.addColorStop(1, 'rgba(255, 225, 150, 0)');
+                vx.fillStyle = gSrc;
+                vx.beginPath();
+                vx.arc(sx, sy, rSrc * 3.8, 0, 7);
+                vx.fill();
+                // Crisp high-intensity lamp core visible from the tower
+                vx.fillStyle = '#fffff4';
+                vx.beginPath();
+                vx.arc(sx, sy, Math.max(2.0, rSrc * 0.45), 0, 7);
+                vx.fill();
+            }
+        }
+
+        // Collect all 3D buildings, trees, and aircraft for depth-sorted rendering
+        const items = [];
+        for (let bi = 0; bi < BLD.length; bi++) {
+            const p = BLD[bi];
+            const cx = p.reduce((s, q) => s + q[0], 0) / p.length * MPX;
+            const cy = p.reduce((s, q) => s + q[1], 0) / p.length * MPX;
+            const isT1 = bi === 0 || bi === 1; // Terminal 1 main buildings
+            items.push({ d: Math.hypot(cx - EYE[0], cy - EYE[1]), kind: 'bld', p, z: isT1 ? 15 : 14, c1: '#c8ccc8', c2: '#b2b6b2', roof: '#7c8180', chineseRoof: isT1 });
+        }
+        for (const b of NORTH_BLD) {
+            const cx = b.p.reduce((s, q) => s + q[0], 0) / b.p.length * MPX;
+            const cy = b.p.reduce((s, q) => s + q[1], 0) / b.p.length * MPX;
+            items.push({ d: Math.hypot(cx - EYE[0], cy - EYE[1]), kind: 'bld', p: b.p, z: b.z, c1: b.c, c2: '#9da09b', roof: '#6b6f6c' });
+        }
+        for (const b of SW_BLD) {
+            const cx = b.p.reduce((s, q) => s + q[0], 0) / b.p.length * MPX;
+            const cy = b.p.reduce((s, q) => s + q[1], 0) / b.p.length * MPX;
+            items.push({ d: Math.hypot(cx - EYE[0], cy - EYE[1]), kind: 'bld', p: b.p, z: b.z, c1: b.c, c2: b.c2, roof: b.roof });
+        }
+        for (const tr of TREES) {
+            items.push({ d: Math.hypot(tr.x - EYE[0], tr.y - EYE[1]), kind: 'tree', tr });
+        }
+        for (const k of CYCLE) {
+            const q = taxiQueue[k];
+            if (q.st === 'taxi' || q.st === 'hold') {
+                items.push({
+                    d: Math.hypot(q.x * MPX - EYE[0], q.y * MPX - EYE[1]),
+                    kind: 'ac',
+                    a: { x: q.x, y: q.y, h: q.h, alt: 0, pit: 0, ty: q.ty, liv: q.liv, len: q.len }
+                });
+            }
+        }
+        // Active departing / lining-up aircraft
+        items.push({
+            d: Math.hypot(ac.x * MPX - EYE[0], ac.y * MPX - EYE[1]),
+            kind: 'ac',
+            a: ac
+        });
+
+        items.sort((p, q) => q.d - p.d);
+        const treeCols = timeMode === 'night'
+            ? ['#1a291a', '#162416', '#1e2e1e']
+            : (timeMode === 'dusk' ? ['#3d5436', '#33472d', '#485f3e'] : ['#4a6b3f', '#3f5d35', '#557848']);
+
+        for (const it of items) {
+            if (it.kind === 'bld') {
+                const { p, z } = it;
+                const c1 = timeMode === 'night' ? '#363a3e' : it.c1;
+                const c2 = timeMode === 'night' ? '#2c2f33' : it.c2;
+                const roof = timeMode === 'night' ? '#25282c' : it.roof;
+                for (let i = 0; i < p.length; i++) {
+                    const n = p[(i + 1) % p.length];
+                    face([M(p[i]), M(n), M(n, z), M(p[i], z)], i % 2 ? c2 : c1);
+                    if (it.chineseRoof && i === 0) {
+                        // Terminal 1 north-facing wall (toward tower): deep blue floor-to-ceiling glass curtain wall
+                        const glassCol = timeMode === 'night'
+                            ? '#0d1e30'
+                            : (timeMode === 'dusk' ? '#1a3858' : '#1b3f66');
+                        const mullionCol = timeMode === 'night' ? '#243c54' : '#6c87a3';
+                        face([M(p[i], 0.8), M(n, 0.8), M(n, z - 0.8), M(p[i], z - 0.8)], glassCol);
+                        const wallLen = Math.hypot(n[0] - p[i][0], n[1] - p[i][1]) * MPX;
+                        const bays = Math.max(4, Math.floor(wallLen / 16));
+                        for (let bi = 1; bi < bays; bi++) {
+                            const u = bi / bays;
+                            const mx = p[i][0] + (n[0] - p[i][0]) * u;
+                            const my = p[i][1] + (n[1] - p[i][1]) * u;
+                            stroke3D([M([mx, my], 0.8), M([mx, my], z - 0.8)], mullionCol, 0.9);
+                        }
+                        if (timeMode === 'night') {
+                            for (let r = 0; r < 2; r++) {
+                                const zb = 2.0 + r * 5.6, zt = zb + 3.2;
+                                for (let cIdx = 0; cIdx < bays; cIdx++) {
+                                    const hash = ((p[i][0] * 11 + r * 29 + cIdx * 13) | 0) & 255;
+                                    if (hash % 3 === 0) continue;
+                                    const u0 = (cIdx + 0.14) / bays, u1 = (cIdx + 0.86) / bays;
+                                    const ax = p[i][0] + (n[0] - p[i][0]) * u0, ay = p[i][1] + (n[1] - p[i][1]) * u0;
+                                    const bx = p[i][0] + (n[0] - p[i][0]) * u1, by = p[i][1] + (n[1] - p[i][1]) * u1;
+                                    face([M([ax, ay], zb), M([bx, by], zb), M([bx, by], zt), M([ax, ay], zt)], 'rgba(255, 224, 155, 0.42)');
+                                }
+                            }
+                        }
+                    } else if (timeMode === 'night') {
+                        const wallLen = Math.hypot(n[0] - p[i][0], n[1] - p[i][1]) * MPX;
+                        const cols = Math.min(8, Math.max(2, Math.floor(wallLen / 18)));
+                        const rows = Math.min(4, Math.max(1, Math.floor(z / 4.2)));
+                        for (let r = 0; r < rows; r++) {
+                            const zb = 1.6 + r * (z - 2.4) / Math.max(1, rows);
+                            const zt = zb + Math.min(1.6, (z - 2.4) / Math.max(1, rows) * 0.55);
+                            for (let cIdx = 0; cIdx < cols; cIdx++) {
+                                const hash = ((p[i][0] * 13 + p[i][1] * 7 + r * 31 + cIdx * 17) | 0) & 255;
+                                if (hash % 3 === 0) continue;
+                                const u0 = (cIdx + 0.22) / cols, u1 = (cIdx + 0.78) / cols;
+                                const ax = p[i][0] + (n[0] - p[i][0]) * u0, ay = p[i][1] + (n[1] - p[i][1]) * u0;
+                                const bx = p[i][0] + (n[0] - p[i][0]) * u1, by = p[i][1] + (n[1] - p[i][1]) * u1;
+                                const litColor = hash % 5 === 0 ? 'rgba(255, 212, 138, 0.78)' : 'rgba(255, 236, 178, 0.58)';
+                                face([M([ax, ay], zb), M([bx, by], zb), M([bx, by], zt), M([ax, ay], zt)], litColor);
+                            }
+                        }
+                    }
+                }
+                if (it.chineseRoof) {
+                    // Terminal 1: Flat roof on the tower-facing north side, earthy yellow Chinese tiled roof ONLY on the south side
+                    face(p.map(pt => M(pt, z)), roof);
+
+                    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+                    for (const pt of p) {
+                        if (pt[0] < minX) minX = pt[0];
+                        if (pt[0] > maxX) maxX = pt[0];
+                        if (pt[1] < minY) minY = pt[1];
+                        if (pt[1] > maxY) maxY = pt[1];
+                    }
+                    const pad = 4; // Slightly overhanging eaves on south side
+                    const x0 = minX - pad, x1 = maxX + pad;
+                    const yRidge = (minY + maxY) / 2;
+                    const ySouth = maxY + pad;
+                    const zEave = z, zRidge = z + 9.5;
+                    const rMain  = timeMode === 'night' ? '#634f24' : (timeMode === 'dusk' ? '#b08b3a' : '#c9a246');
+                    const rShade = timeMode === 'night' ? '#4d3d1b' : (timeMode === 'dusk' ? '#8f6e2d' : '#a88435');
+                    const rRidge = timeMode === 'night' ? '#7a6330' : (timeMode === 'dusk' ? '#c9a24c' : '#e0bb5e');
+
+                    const eSW = M([x0, ySouth], zEave), eSE = M([x1, ySouth], zEave);
+                    const rgW = M([x0, yRidge], zRidge), rgE = M([x1, yRidge], zRidge);
+
+                    // South-facing pitched tiled roof slope only
+                    face([eSW, eSE, rgE, rgW], rMain);
+                    stroke3D([rgW, rgE], rRidge, 2.2);
+                    stroke3D([eSW, eSE], rShade, 1.4);
+                    stroke3D([eSW, rgW], rRidge, 1.2);
+                    stroke3D([eSE, rgE], rRidge, 1.2);
+                } else {
+                    face(p.map(pt => M(pt, z)), roof);
+                }
+            } else if (it.kind === 'tree') {
+                const { tr } = it;
+                const vBase = rel([tr.x, tr.y, 0]);
+                if (vBase[2] < 12) continue;
+                const vTop = rel([tr.x, tr.y, tr.h]);
+                const pBase = scr(vBase), pTop = scr(vTop);
+                if (pTop[0] < -20 || pTop[0] > VWd + 20 || pBase[1] < -20 || pTop[1] > VH + 20) continue;
+                const rPx = Math.max(1.5, (tr.r * B.F) / vBase[2]);
+                // Visible brown trunk for nearby trees
+                if (it.d < 1600 && rPx > 2.5) {
+                    vx.strokeStyle = timeMode === 'night' ? '#241a12' : '#59422e';
+                    vx.lineWidth = Math.max(1.2, rPx * 0.28);
+                    vx.beginPath();
+                    vx.moveTo(pBase[0], pBase[1]);
+                    vx.lineTo(pTop[0], pTop[1] + rPx * 0.45);
+                    vx.stroke();
+                }
+                vx.fillStyle = treeCols[tr.shade];
+                vx.beginPath();
+                vx.arc(pTop[0], pTop[1], rPx, 0, 7);
+                vx.fill();
+            } else if (it.kind === 'ac') {
+                drawPlane(it.a, now);
+            }
+        }
+    }
+
+    /* ---------- UI & Voice Clearance (PTT) ---------- */
+    $('btnZone').onclick = () => {
+        if (camZone === 'head') { camZone = 'apron'; $('camLabel').textContent = 'APRON1攝影機'; }
+        else if (camZone === 'apron') { camZone = 'roll'; $('camLabel').textContent = 'R10 滾行區攝影機'; }
+        else { camZone = 'head'; $('camLabel').textContent = 'R10 跑道頭攝影機'; }
+    };
+    document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
+        mode = b.dataset.c;
+        document.querySelectorAll('[data-c]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    });
+    document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
+        timeMode = b.dataset.t;
+        document.querySelectorAll('[data-t]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    });
+    document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => {
+        simSpeed = Number(b.dataset.s) || 1;
+        document.querySelectorAll('[data-s]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    });
+    $('btnStart').onclick = startTakeoff;
+    $('btnLineup').onclick = startLineup;
+    $('btnReset').onclick = resetAll;
+    $('btnPause').onclick = () => { isPaused = !isPaused; $('btnPause').textContent = isPaused ? '繼續' : '暫停'; if (isPaused) updateEngineSound(0, false); };
+    $('btnMute').onclick = () => { isMuted = !isMuted; $('btnMute').textContent = isMuted ? '🔇 靜音' : '🔊 音效開'; if (isMuted) updateEngineSound(0, false); };
+
+    // Live UTC Clock in top banner
+    function updateUTC() {
+        const now = new Date();
+        const hh = String(now.getUTCHours()).padStart(2, '0');
+        const mm = String(now.getUTCMinutes()).padStart(2, '0');
+        const ss = String(now.getUTCSeconds()).padStart(2, '0');
+        $('utcClock').textContent = `${hh}:${mm}:${ss} UTC`;
+    }
+    updateUTC();
+    setInterval(updateUTC, 1000);
+
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let rec = null, pttOn = false, pttHeld = false, pttCleared = false, clearanceTimer = null;
+    const CLEAR_RE = /clear(?:ed)?\s+(?:for|to)\s+take[\s-]*off/i;
+    const LINEUP_RE = /(?:line|lie|light|live|lime)?\s*up\s+(?:and|an|&|n)?\s*wait|line[\s-]*up/i;
+
+    function showClearanceBanner(cs, msg = null) {
+        const banner = $('clearanceBanner');
+        if (msg) {
+            banner.innerHTML = msg;
+        } else {
+            banner.innerHTML = `✓ 已收到放行指令：CLEARED FOR TAKE OFF — <span id="clearanceCall">${cs}</span> 開始起飛！`;
+        }
+        banner.classList.remove('hidden');
+        if (clearanceTimer) clearTimeout(clearanceTimer);
+        clearanceTimer = setTimeout(() => {
+            banner.classList.add('hidden');
+        }, 4000);
+    }
+
+    function setPTT(on) {
+        if (!SR) {
+            $('pttStatus').textContent = '此瀏覽器不支援語音辨識（請使用 Chrome / Edge）';
+            $('pttDot').className = 'w-2 h-2 rounded-full bg-[#ff5b4d]';
+            return;
+        }
+        pttHeld = on;
+        if (on && !pttOn) {
+            pttOn = true;
+            pttCleared = false;
+            $('btnPTT').setAttribute('aria-pressed', 'true');
+            $('pttDot').className = 'w-2 h-2 rounded-full bg-[#ff5b4d] animate-pulse';
+            $('pttStatus').textContent = '聆聽中... 請說 "Line up and wait" 或 "Cleared for take off"';
+            $('pttSubtitleText').textContent = '正在收音...';
+            $('pttSubtitleBox').classList.remove('hidden');
+            try {
+                rec = new SR();
+                rec.lang = 'en-US';
+                rec.interimResults = true;
+                rec.continuous = true; // Keep listening while PTT is held
+                rec.onresult = e => {
+                    let txt = '';
+                    for (let i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
+                    const clean = txt.trim() || '...';
+                    $('pttText').textContent = clean;
+                    $('pttSubtitleText').textContent = clean;
+                    $('pttSubtitleBox').classList.remove('hidden');
+
+                    if (!pttCleared && CLEAR_RE.test(clean)) {
+                        pttCleared = true;
+                        $('pttStatus').textContent = '已放行起飛 (Cleared for take off)';
+                        $('pttDot').className = 'w-2 h-2 rounded-full bg-[#6fd58a]';
+                        showClearanceBanner(ac.cs);
+                        if (simState === 'idle' || simState === 'hold' || simState === 'lineup' || simState === 'turn180') {
+                            startTakeoff();
+                        } else {
+                            $('pttStatus').textContent = `已收到放行（目前 ${ac.cs} 非待命狀態）`;
+                        }
+                        try { rec.stop(); } catch {}
+                    } else if (!pttCleared && LINEUP_RE.test(clean)) {
+                        pttCleared = true;
+                        $('pttStatus').textContent = '已收到指令：Line up and wait';
+                        $('pttDot').className = 'w-2 h-2 rounded-full bg-[#7ddcf2]';
+                        showClearanceBanner(ac.cs, `✓ 已收到進跑道指令：LINE UP AND WAIT — <span>${ac.cs}</span> 進入 R10 等待！`);
+                        if (simState === 'hold') {
+                            startLineup();
+                        } else {
+                            $('pttStatus').textContent = `已收到 Line up and wait（目前 ${ac.cs} 已在跑道上或離陸）`;
+                        }
+                        try { rec.stop(); } catch {}
+                    }
+                };
+                rec.onerror = e => {
+                    if (e.error === 'no-speech' && pttHeld && !pttCleared) return;
+                    const msg = e.error === 'not-allowed' ? '未允許麥克風權限' : `語音錯誤: ${e.error}`;
+                    $('pttStatus').textContent = msg;
+                    $('pttDot').className = 'w-2 h-2 rounded-full bg-[#ff5b4d]';
+                    $('pttSubtitleText').textContent = msg;
+                };
+                rec.onend = () => {
+                    // If user is still holding PTT and no command matched yet, auto-restart to prevent premature cutoff
+                    if (pttHeld && !pttCleared) {
+                        try { rec.start(); return; } catch {}
+                    }
+                    pttOn = false;
+                    $('btnPTT').setAttribute('aria-pressed', 'false');
+                    if (!pttCleared) {
+                        $('pttDot').className = 'w-2 h-2 rounded-full bg-[#a9b8b1]';
+                        $('pttStatus').textContent = 'PTT 待命（按住按鈕或 V 鍵）';
+                        setTimeout(() => {
+                            if (!pttOn && !pttCleared) $('pttSubtitleBox').classList.add('hidden');
+                        }, 2500);
+                    }
+                };
+                rec.start();
+            } catch (err) {
+                pttOn = false;
+                $('btnPTT').setAttribute('aria-pressed', 'false');
+                $('pttStatus').textContent = '無法啟動麥克風，請確認瀏覽器權限';
+                $('pttDot').className = 'w-2 h-2 rounded-full bg-[#ff5b4d]';
+            }
+        } else if (!on && pttOn) {
+            pttOn = false;
+            $('btnPTT').setAttribute('aria-pressed', 'false');
+            try { rec && rec.stop(); } catch {}
+        }
+    }
+    const btnPTT = $('btnPTT');
+    btnPTT.addEventListener('pointerdown', () => setPTT(true));
+    btnPTT.addEventListener('pointerup', () => setPTT(false));
+    btnPTT.addEventListener('pointerleave', () => setPTT(false));
+    window.addEventListener('keydown', e => {
+        if (e.code === 'Space' && !e.repeat) { e.preventDefault(); startTakeoff(); }
+        if (e.code === 'KeyV' && !e.repeat) setPTT(true);
+    });
+    window.addEventListener('keyup', e => { if (e.code === 'KeyV') setPTT(false); });
+
+    let last = performance.now();
+    function loop(now) {
+        const dt = Math.min(0.1, (now - last) / 1000); last = now;
+        stepSim(dt * simSpeed);
+        drawCam(now);
+        requestAnimationFrame(loop);
+    }
+    window.onload = () => { updateHUD(); requestAnimationFrame(loop); };
+})();
+</script>
+</body>
+</html>
